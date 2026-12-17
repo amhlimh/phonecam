@@ -4,13 +4,14 @@
 // Works on Windows 10 and 11. On other systems it builds with a stub camera, which is
 // only useful for testing the network and decode path.
 //
-// Usage:
-//   phonecam_receiver <phone-ip> [--port 8555] [--size 1280x720]
-//   phonecam_receiver --usb      [--port 8555] [--size 1280x720]
+// The PC waits on TCP port 8555 and shows a QR code with its address. The iPhone app scans
+// it (or the user types the IP) and connects over Wi-Fi.
 //
-// --usb runs `adb forward tcp:PORT tcp:PORT` and connects to 127.0.0.1.
+// Usage:
+//   phonecam_receiver [--port 8555] [--size 1280x720]
 
 #include "net.h"
+#include "qr_console.h"
 #include "virtual_camera.h"
 
 extern "C" {
@@ -30,41 +31,33 @@ extern "C" {
 namespace {
 
 struct Options {
-    std::string host;
     int port = 8555;
     int width = 1280;
     int height = 720;
-    bool usb = false;
     long maxFrames = 0;  // testing: exit after this many decoded frames (0 = run forever)
 };
 
 void usage() {
-    std::fprintf(stderr,
-                 "Usage: phonecam_receiver <phone-ip> | --usb  [--port N] [--size WxH]\n");
+    std::fprintf(stderr, "Usage: phonecam_receiver [--port N] [--size WxH]\n");
 }
 
 bool parseArgs(int argc, char** argv, Options& o) {
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
-        if (a == "--usb") {
-            o.usb = true;
-        } else if (a == "--port" && i + 1 < argc) {
+        if (a == "--port" && i + 1 < argc) {
             o.port = std::atoi(argv[++i]);
         } else if (a == "--size" && i + 1 < argc) {
             if (std::sscanf(argv[++i], "%dx%d", &o.width, &o.height) != 2) return false;
         } else if (a == "--max-frames" && i + 1 < argc) {
             o.maxFrames = std::atol(argv[++i]);
-        } else if (!a.empty() && a[0] != '-') {
-            o.host = a;
         } else {
             return false;
         }
     }
-    if (o.usb) o.host = "127.0.0.1";
     // softcam needs both dimensions to be multiples of 4.
     o.width &= ~3;
     o.height &= ~3;
-    return !o.host.empty() && o.port > 0 && o.width > 0 && o.height > 0;
+    return o.port > 0 && o.width > 0 && o.height > 0;
 }
 
 // Converts decoded frames to BGR24 at the camera size, keeping the aspect ratio
@@ -209,28 +202,30 @@ int main(int argc, char** argv) {
     const auto idle = makeIdleFrame(o.width, o.height);
     cam.sendFrame(idle.data());
 
+    Listener listener;
+    if (!listener.listen(o.port)) {
+        std::fprintf(stderr, "Cannot open TCP port %d (another receiver running?)\n", o.port);
+        return 1;
+    }
+    enableConsoleColorsAndUtf8();
+
     long total = 0;
     while (o.maxFrames == 0 || total < o.maxFrames) {
-        if (o.usb) {
-            std::string cmd = "adb forward tcp:" + std::to_string(o.port) +
-                              " tcp:" + std::to_string(o.port);
-            if (std::system(cmd.c_str()) != 0)
-                std::fprintf(stderr, "adb forward failed (is the phone plugged in with USB "
-                                     "debugging on?)\n");
-        }
-        std::printf("Connecting to %s:%d ...\n", o.host.c_str(), o.port);
-        Socket sock;
-        if (!sock.connect(o.host, o.port)) {
-            cam.sendFrame(idle.data());
-            std::this_thread::sleep_for(std::chrono::seconds(1));
-            continue;
-        }
-        std::printf("Connected.\n");
+        const std::string ip = primaryLanIp();
+        const std::string url = "phonecam://" + (ip.empty() ? "?" : ip) + ":" + std::to_string(o.port);
+        std::printf("\nMo app PhoneCam tren iPhone va quet ma QR nay (cung mang Wi-Fi):\n\n");
+        if (!ip.empty()) printQr(url);
+        std::printf("\nHoac nhap tay tren iPhone:  %s   cong %d\n", ip.empty() ? "(khong tim thay IP)" : ip.c_str(), o.port);
+        std::printf("Dang cho iPhone ket noi...\n");
+
+        std::string peer;
+        socket_t c = listener.accept(peer);
+        if (c == kBadSocket) continue;
+        Socket sock(c);
+        std::printf("iPhone da ket noi: %s\n", peer.c_str());
         total += runSession(sock, cam, o, total);
-        std::printf("Disconnected.\n");
+        std::printf("Mat ket noi.\n");
         cam.sendFrame(idle.data());
-        if (o.maxFrames == 0) std::this_thread::sleep_for(std::chrono::seconds(1));
-        else break;
     }
     std::printf("Decoded %ld frames in total.\n", total);
     return 0;

@@ -3,20 +3,40 @@ import AVFoundation
 
 struct ContentView: View {
     @StateObject private var camera = CameraController()
-    @State private var addresses: [String] = []
+    @State private var showManualEntry = false
+    @State private var manualAddress = ""
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
             CameraPreview(session: camera.session)
                 .ignoresSafeArea()
 
+            if camera.connectionState != .connected {
+                Text("Hướng camera vào mã QR trên máy tính")
+                    .font(.title3.bold())
+                    .padding(10)
+                    .background(.black.opacity(0.55))
+                    .foregroundColor(.white)
+                    .cornerRadius(10)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .padding(.top, 24)
+            }
+
             VStack(alignment: .leading, spacing: 6) {
-                Text("IP: \(addresses.isEmpty ? "chưa có Wi-Fi" : addresses.joined(separator: ", "))   Cổng: \(String(camera.port))")
-                    .font(.headline)
+                Text(camera.status).font(.headline)
+                if !camera.pcAddress.isEmpty { Text("Máy tính: \(camera.pcAddress)") }
                 Text("Video: \(camera.videoSize)")
-                Text(camera.status)
-                Button(camera.usingFrontCamera ? "Dùng camera sau" : "Dùng camera trước") {
-                    camera.switchCamera()
+                HStack {
+                    Button(camera.usingFrontCamera ? "Camera sau" : "Camera trước") {
+                        camera.switchCamera()
+                    }
+                    Button("Nhập IP") {
+                        manualAddress = camera.pcAddress
+                        showManualEntry = true
+                    }
+                    if !camera.pcAddress.isEmpty {
+                        Button("Ngắt kết nối", role: .destructive) { camera.disconnect() }
+                    }
                 }
                 .buttonStyle(.borderedProminent)
             }
@@ -26,9 +46,36 @@ struct ContentView: View {
             .cornerRadius(10)
             .padding()
         }
+        .sheet(isPresented: $showManualEntry) {
+            NavigationView {
+                Form {
+                    Section(footer: Text("Địa chỉ hiện trong cửa sổ PhoneCam trên máy tính, ví dụ 192.168.1.5 hoặc 192.168.1.5:8555")) {
+                        TextField("192.168.1.5", text: $manualAddress)
+                            .keyboardType(.numbersAndPunctuation)
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                    }
+                }
+                .navigationTitle("Kết nối máy tính")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Huỷ") { showManualEntry = false }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Kết nối") {
+                            if let address = CameraController.parseAddress(manualAddress) {
+                                camera.connect(host: address.0, port: address.1)
+                            }
+                            showManualEntry = false
+                        }
+                        .disabled(CameraController.parseAddress(manualAddress) == nil)
+                    }
+                }
+            }
+            .navigationViewStyle(.stack)
+        }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true  // keep the screen on while streaming
-            addresses = NetworkInfo.localIPv4Addresses()
             camera.start()
         }
     }

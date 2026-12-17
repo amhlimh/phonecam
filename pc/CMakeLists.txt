@@ -4,7 +4,7 @@ project(phonecam_receiver CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-add_executable(phonecam_receiver src/main.cpp)
+add_executable(phonecam_receiver src/main.cpp src/qrcodegen/qrcodegen.cpp)
 
 if(WIN32)
     # FFmpeg from vcpkg (see vcpkg.json): pass -DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake

@@ -20,6 +20,7 @@ struct NetInit {
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <arpa/inet.h>
 #include <sys/socket.h>
 #include <unistd.h>
 using socket_t = int;
@@ -31,6 +32,7 @@ struct NetInit {};
 class Socket {
 public:
     Socket() = default;
+    explicit Socket(socket_t s) : s_(s) {}
     ~Socket() { close(); }
     Socket(const Socket&) = delete;
     Socket& operator=(const Socket&) = delete;
@@ -70,3 +72,66 @@ public:
 private:
     socket_t s_ = kBadSocket;
 };
+
+// TCP server socket that waits for the phone.
+class Listener {
+public:
+    ~Listener() { if (s_ != kBadSocket) closeSocket(s_); }
+
+    bool listen(int port) {
+        s_ = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        if (s_ == kBadSocket) return false;
+        int one = 1;
+#ifndef _WIN32
+        setsockopt(s_, SOL_SOCKET, SO_REUSEADDR, (const char*)&one, sizeof one);
+#endif
+        sockaddr_in a{};
+        a.sin_family = AF_INET;
+        a.sin_port = htons((unsigned short)port);
+        a.sin_addr.s_addr = htonl(INADDR_ANY);
+        if (::bind(s_, (const sockaddr*)&a, sizeof a) != 0) return false;
+        return ::listen(s_, 1) == 0;
+    }
+
+    // Blocks until a phone connects. Fills `peerIp`.
+    socket_t accept(std::string& peerIp) {
+        sockaddr_in a{};
+        socklen_t len = sizeof a;
+        socket_t c = ::accept(s_, (sockaddr*)&a, &len);
+        if (c == kBadSocket) return c;
+        char ip[INET_ADDRSTRLEN] = {};
+        inet_ntop(AF_INET, &a.sin_addr, ip, sizeof ip);
+        peerIp = ip;
+        int one = 1;
+        setsockopt(c, IPPROTO_TCP, TCP_NODELAY, (const char*)&one, sizeof one);
+        int rcv = 1 << 20;
+        setsockopt(c, SOL_SOCKET, SO_RCVBUF, (const char*)&rcv, sizeof rcv);
+        return c;
+    }
+
+private:
+    socket_t s_ = kBadSocket;
+};
+
+// The PC's LAN address: the source address the OS would use to reach the internet.
+// No packet is sent (connect() on UDP only picks a route).
+inline std::string primaryLanIp() {
+    socket_t s = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (s == kBadSocket) return "";
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_port = htons(53);
+    inet_pton(AF_INET, "8.8.8.8", &a.sin_addr);
+    std::string ip;
+    if (::connect(s, (const sockaddr*)&a, sizeof a) == 0) {
+        sockaddr_in me{};
+        socklen_t len = sizeof me;
+        if (getsockname(s, (sockaddr*)&me, &len) == 0) {
+            char buf[INET_ADDRSTRLEN] = {};
+            inet_ntop(AF_INET, &me.sin_addr, buf, sizeof buf);
+            ip = buf;
+        }
+    }
+    closeSocket(s);
+    return ip;
+}

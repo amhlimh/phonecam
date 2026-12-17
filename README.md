@@ -4,27 +4,32 @@ Biến iPhone thành webcam cho máy tính Windows 10/11 (Zoom, Teams, OBS, Meet
 Viết mới hoàn toàn; iVCam chỉ là hình mẫu về tính năng.
 
 ```
-iPhone (Swift)                          PC Windows (C++)
-camera ─► VideoToolbox H.264 ─► TCP 8555 ─► FFmpeg giải mã ─► softcam (DirectShow) ─► Zoom/OBS
+iPhone (Swift)                              PC Windows (C++)
+camera ─► VideoToolbox H.264 ─► Wi-Fi, TCP 8555 ─► FFmpeg giải mã ─► softcam (DirectShow) ─► Zoom/OBS
 ```
+
+Chỉ dùng Wi-Fi, không cần cáp. PC hiện mã QR, iPhone quét bằng chính camera là kết nối.
 
 ## Cấu trúc
 
 | Thư mục | Nội dung |
 |---|---|
-| `ios/` | App iPhone: quay camera (AVFoundation), nén H.264 phần cứng (VideoToolbox), mở cổng TCP 8555 (Network.framework) |
-| `pc/` | Chương trình nhận trên Windows: nhận luồng, giải mã (FFmpeg), đưa vào camera ảo |
-| `scripts/windows/` | File .bat để đăng ký camera ảo và kết nối |
+| `ios/` | App iPhone: quay camera (AVFoundation), quét QR, nén H.264 phần cứng (VideoToolbox), gửi qua TCP (Network.framework) |
+| `pc/` | Chương trình nhận trên Windows: chờ kết nối, hiện mã QR, giải mã (FFmpeg), đưa vào camera ảo |
+| `scripts/windows/` | File .bat để đăng ký camera ảo và chạy chương trình |
 | `.github/workflows/build.yml` | Build tự động cả hai phần trên máy của GitHub |
 
 ## Giao thức (bản 0)
 
-iPhone là máy chủ, lắng nghe TCP cổng **8555**. Khi PC kết nối, iPhone gửi luồng H.264
-Annex-B thô (mỗi NAL bắt đầu bằng `00 00 00 01`, SPS/PPS đứng trước mỗi keyframe).
-Không có header riêng, nên có thể xem thử bằng:
+PC là máy chủ, lắng nghe TCP cổng **8555**, và hiện mã QR chứa `phonecam://IP_PC:8555`.
+iPhone quét mã (hoặc nhập IP tay), kết nối tới PC rồi gửi luồng H.264 Annex-B thô (mỗi NAL
+bắt đầu bằng `00 00 00 01`, SPS/PPS đứng trước mỗi keyframe). iPhone nhớ PC đã dùng và tự
+kết nối lại khi mở app hoặc khi rớt mạng.
+
+Không có header riêng, nên có thể xem thử mà không cần chương trình nhận:
 
 ```
-ffplay -fflags nobuffer -flags low_delay -f h264 tcp://IP_IPHONE:8555
+ffplay -fflags nobuffer -flags low_delay -f h264 "tcp://0.0.0.0:8555?listen=1"
 ```
 
 Nếu mạng chậm, iPhone bỏ khung hình và bắt đầu lại từ keyframe thay vì để độ trễ tăng dần.
@@ -52,12 +57,14 @@ mở `PhoneCam.xcodeproj`, chọn Team của bạn và bấm Run.
 
 1. Giải nén `PhoneCam-Windows`.
 2. Chạy `1_DangKyCameraAo.bat` (một lần; Windows sẽ hỏi quyền admin).
-3. Mở app PhoneCam trên iPhone (cùng mạng Wi-Fi với PC), cho phép camera và mạng cục bộ.
-   Màn hình hiện IP của iPhone.
-4. Chạy `2_KetNoiWiFi.bat` và nhập IP đó. Hoặc: `phonecam_receiver.exe 192.168.1.23`
+3. Chạy `2_ChayPhoneCam.bat`. Cửa sổ hiện mã QR và IP của PC.
+   Lần đầu Windows Firewall sẽ hỏi: chọn **Allow** và tick **Private networks**.
+4. Mở app PhoneCam trên iPhone (cùng mạng Wi-Fi với PC), cho phép camera và **mạng cục bộ**,
+   rồi hướng camera vào mã QR. Không quét được thì bấm **Nhập IP**.
 5. Mở Zoom/OBS/Teams và chọn camera **PhoneCam**.
 
-Tham số: `phonecam_receiver.exe <ip> [--port 8555] [--size 1280x720]`.
+Tham số: `phonecam_receiver.exe [--port 8555] [--size 1280x720]`.
+Nếu PC có nhiều card mạng (VPN, máy ảo), mã QR có thể chứa nhầm IP; khi đó nhập IP Wi-Fi tay.
 Gỡ camera ảo: `GoCameraAo.bat`.
 
 Lưu ý: softcam là camera ảo kiểu DirectShow. Zoom, Teams, OBS, Chrome, Edge… đều thấy nó.
@@ -78,19 +85,19 @@ cmake --build pc/build --config Release
 
 ## Đã kiểm tra / chưa kiểm tra
 
-- Đã chạy thử: chương trình nhận (bản Linux, camera giả) nhận luồng H.264 qua TCP, giải mã và
-  co ảnh vào khung 1280x720 đúng tỉ lệ, đúng màu.
+- Đã chạy thử: chương trình nhận (bản Linux, camera giả) chờ kết nối, nhận luồng H.264 qua TCP,
+  giải mã và co ảnh vào khung 1280x720 đúng tỉ lệ, đúng màu. Mã QR in ra cửa sổ đã được giải mã
+  lại bằng OpenCV và cho đúng địa chỉ.
 - Chưa chạy được ở môi trường phát triển: build app iPhone, build Windows và camera ảo thật.
   Lần chạy GitHub Actions đầu tiên là lần kiểm tra đầu.
 
 ## Việc tiếp theo
 
-- Kết nối USB với iPhone (qua usbmuxd của Apple, cần Apple Devices/iTunes trên PC).
-- Tự tìm iPhone trong mạng (Bonjour) thay vì nhập IP.
-- Giao diện Windows có xem trước, chọn độ phân giải, xoay/lật.
+- Giao diện Windows thật (cửa sổ có QR lớn, xem trước, chọn độ phân giải, xoay/lật).
 - Âm thanh (micro ảo), camera ảo Media Foundation cho Windows 11.
 
 ## Giấy phép bên thứ ba
 
 - [softcam](https://github.com/tshino/softcam): MIT.
+- [QR Code generator (Nayuki)](https://github.com/nayuki/QR-Code-generator): MIT, nằm trong `pc/src/qrcodegen/`.
 - [FFmpeg](https://ffmpeg.org): LGPL (bản build vcpkg mặc định).

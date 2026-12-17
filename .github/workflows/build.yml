@@ -1,0 +1,66 @@
+# Builds both parts on GitHub's machines, so no Mac or Visual Studio is needed locally.
+#  - iOS: an UNSIGNED .ipa. Sign and install it on your iPhone with e.g. Sideloadly (Windows)
+#    using your Apple ID.
+#  - Windows: phonecam_receiver.exe + softcam.dll + softcam_installer.exe.
+name: build
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  ios:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          cd ios && xcodegen
+      - name: Build (unsigned)
+        run: |
+          cd ios
+          xcodebuild -project PhoneCam.xcodeproj -scheme PhoneCam -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/PhoneCam.app Payload/
+          zip -qr PhoneCam-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PhoneCam-ios-unsigned
+          path: ios/PhoneCam-unsigned.ipa
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: microsoft/setup-msbuild@v2
+      - name: Build softcam (virtual camera DLL)
+        shell: pwsh
+        run: |
+          git clone --depth 1 https://github.com/tshino/softcam third_party/softcam
+          # Name shown in Zoom / Teams / OBS camera lists.
+          $f = "third_party/softcam/src/softcam/softcam.cpp"
+          (Get-Content $f) -replace 'L"DirectShow Softcam"', 'L"PhoneCam"' | Set-Content $f
+          msbuild third_party/softcam/softcam.sln /p:Configuration=Release /p:Platform=x64 /m
+          msbuild third_party/softcam/examples/softcam_installer/softcam_installer.sln /p:Configuration=Release /p:Platform=x64 /m
+      - name: Build receiver
+        shell: pwsh
+        run: |
+          cmake -S pc -B pc/build -A x64 `
+            -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
+            -DVCPKG_TARGET_TRIPLET=x64-windows
+          cmake --build pc/build --config Release
+      - name: Package
+        shell: pwsh
+        run: |
+          $out = "dist/PhoneCam-Windows"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Copy-Item pc/build/Release/*.exe, pc/build/Release/*.dll $out
+          Copy-Item third_party/softcam/examples/softcam_installer/x64/Release/softcam_installer.exe $out
+          Copy-Item scripts/windows/*.bat $out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PhoneCam-Windows
+          path: dist/PhoneCam-Windows

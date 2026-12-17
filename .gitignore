@@ -1,0 +1,7 @@
+pc/build/
+third_party/
+ios/build/
+ios/*.xcodeproj/
+ios/Payload/
+*.ipa
+.DS_Store

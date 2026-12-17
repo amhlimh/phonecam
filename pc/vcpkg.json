@@ -1,0 +1,7 @@
+{
+  "name": "phonecam-receiver",
+  "version": "0.1.0",
+  "dependencies": [
+    { "name": "ffmpeg", "default-features": false, "features": ["avcodec", "swscale"] }
+  ]
+}

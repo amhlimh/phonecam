@@ -1,0 +1,18 @@
+# XcodeGen spec: run `xcodegen` in this folder (on a Mac) to create PhoneCam.xcodeproj.
+name: PhoneCam
+options:
+  bundleIdPrefix: dev.phonecam
+  deploymentTarget:
+    iOS: "15.0"
+targets:
+  PhoneCam:
+    type: application
+    platform: iOS
+    sources: [PhoneCam]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.phonecam.app
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.0"
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: PhoneCam/Info.plist

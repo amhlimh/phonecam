@@ -10,6 +10,8 @@ final class CameraController: NSObject, ObservableObject,
     @Published private(set) var usingFrontCamera = false
     @Published private(set) var connectionState: StreamClient.State = .idle
     @Published private(set) var pcAddress = ""
+    /// 0, 90, 180, 270 degrees. 0 = landscape, 90 = portrait. Persisted.
+    @Published private(set) var rotationDegrees = 0
 
     let session = AVCaptureSession()
     private let captureQueue = DispatchQueue(label: "capture")
@@ -24,6 +26,7 @@ final class CameraController: NSObject, ObservableObject,
 
     override init() {
         super.init()
+        rotationDegrees = defaults.integer(forKey: "rotationDegrees")  // 0 if unset
         encoder.onFrame = { [weak self] data, key in self?.client.send(data, isKeyFrame: key) }
         client.requestKeyFrame = { [weak self] in self?.encoder.requestKeyFrame() }
         client.onStateChange = { [weak self] state, message in
@@ -140,19 +143,52 @@ final class CameraController: NSObject, ObservableObject,
         }
     }
 
-    /// The app runs in landscape (home button / Dynamic Island on the right), and we want
-    /// upright landscape frames for the PC.
+    /// Rotates the video 90° clockwise each tap: landscape → portrait → … The choice is
+    /// remembered and applied to both the stream and the on-phone preview.
+    func rotate() {
+        rotationDegrees = (rotationDegrees + 90) % 360
+        defaults.set(rotationDegrees, forKey: "rotationDegrees")
+        captureQueue.async { self.applyOrientation() }
+        applyPreviewRotation()
+        encoder.requestKeyFrame()
+    }
+
+    /// Sends the frames to the PC already rotated the way the user chose, so the picture is
+    /// upright on the computer whichever way they hold the phone. `rotationDegrees` is how
+    /// much to turn the picture clockwise: 0 = landscape, 90 = portrait.
     private func applyOrientation() {
         guard let connection = output.connection(with: .video) else { return }
+        // videoRotationAngle turns the picture counter-clockwise; the sensor's native
+        // landscape is 0. 90 clockwise for the user = 270 here.
+        let angle = CGFloat((360 - rotationDegrees) % 360)
         if #available(iOS 17.0, *) {
-            if connection.isVideoRotationAngleSupported(0) { connection.videoRotationAngle = 0 }
+            if connection.isVideoRotationAngleSupported(angle) { connection.videoRotationAngle = angle }
         } else if connection.isVideoOrientationSupported {
-            connection.videoOrientation = .landscapeRight
+            connection.videoOrientation = Self.legacyOrientation(rotationDegrees)
         }
         // Webcams are not mirrored; video apps mirror the self-view themselves.
         if connection.isVideoMirroringSupported {
             connection.automaticallyAdjustsVideoMirroring = false
             connection.isVideoMirrored = false
+        }
+    }
+
+    func applyPreviewRotation() {
+        DispatchQueue.main.async {
+            self.previewRotationHandler?(CGFloat((360 - self.rotationDegrees) % 360),
+                                         Self.legacyOrientation(self.rotationDegrees))
+        }
+    }
+
+    /// Set by the preview view so rotation reaches the on-phone viewfinder too.
+    var previewRotationHandler: ((_ angle: CGFloat, _ legacy: AVCaptureVideoOrientation) -> Void)?
+
+    private static func legacyOrientation(_ degrees: Int) -> AVCaptureVideoOrientation {
+        switch degrees {
+        case 90: return .portrait
+        case 180: return .landscapeLeft
+        case 270: return .portraitUpsideDown
+        default: return .landscapeRight
         }
     }
 

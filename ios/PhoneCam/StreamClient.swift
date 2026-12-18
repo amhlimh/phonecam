@@ -4,8 +4,8 @@ import Network
 /// Connects to the PC receiver over Wi-Fi (TCP, default port 8555) and sends it the raw
 /// H.264 Annex-B stream.
 ///
-/// Protocol v0: no header, just the elementary stream (SPS/PPS before each key frame).
-/// For a quick test without the receiver:  ffplay -f h264 "tcp://0.0.0.0:8555?listen=1"
+/// Protocol v1: each frame is [4-byte big-endian length][H.264 access unit, Annex-B], with
+/// SPS/PPS in front of every key frame.
 ///
 /// If the connection drops it retries every 2 seconds until `disconnect()` is called.
 final class StreamClient {
@@ -118,10 +118,15 @@ final class StreamClient {
             requestKeyFrame?()
             return
         }
-        bytesInFlight += data.count
-        c.send(content: data, completion: .contentProcessed { [weak self] error in
+        // Protocol v1: 4-byte big-endian length, then the H.264 access unit. The receiver
+        // reads whole frames, so a slow network never leaves it decoding a half-frame.
+        let n = UInt32(data.count)
+        var framed = Data([UInt8(n >> 24), UInt8(n >> 16), UInt8(n >> 8), UInt8(n & 0xff)])
+        framed.append(data)
+        bytesInFlight += framed.count
+        c.send(content: framed, completion: .contentProcessed { [weak self] error in
             guard let self, self.connection === c else { return }
-            self.bytesInFlight -= data.count
+            self.bytesInFlight -= framed.count
             if error != nil { self.retryLater("Lỗi gửi dữ liệu") }
         })
     }

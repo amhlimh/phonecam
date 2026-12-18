@@ -8,7 +8,7 @@ struct ContentView: View {
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
-            CameraPreview(session: camera.session)
+            CameraPreview(camera: camera)
                 .ignoresSafeArea()
 
             if camera.connectionState != .connected {
@@ -30,6 +30,7 @@ struct ContentView: View {
                     Button(camera.usingFrontCamera ? "Camera sau" : "Camera trước") {
                         camera.switchCamera()
                     }
+                    Button("Xoay \(camera.rotationDegrees)°") { camera.rotate() }
                     Button("Nhập IP") {
                         manualAddress = camera.pcAddress
                         showManualEntry = true
@@ -83,7 +84,7 @@ struct ContentView: View {
 
 /// Live viewfinder on the phone, from the same capture session that feeds the encoder.
 struct CameraPreview: UIViewRepresentable {
-    let session: AVCaptureSession
+    let camera: CameraController
 
     final class PreviewView: UIView {
         override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
@@ -92,16 +93,19 @@ struct CameraPreview: UIViewRepresentable {
 
     func makeUIView(context: Context) -> PreviewView {
         let v = PreviewView()
-        v.previewLayer.session = session
+        v.previewLayer.session = camera.session
         v.previewLayer.videoGravity = .resizeAspect
         v.backgroundColor = .black
-        if let c = v.previewLayer.connection {
+        // Rotate the viewfinder the same way the stream is rotated.
+        camera.previewRotationHandler = { [weak v] angle, legacy in
+            guard let c = v?.previewLayer.connection else { return }
             if #available(iOS 17.0, *) {
-                if c.isVideoRotationAngleSupported(0) { c.videoRotationAngle = 0 }
+                if c.isVideoRotationAngleSupported(angle) { c.videoRotationAngle = angle }
             } else if c.isVideoOrientationSupported {
-                c.videoOrientation = .landscapeRight
+                c.videoOrientation = legacy
             }
         }
+        camera.applyPreviewRotation()
         return v
     }
 

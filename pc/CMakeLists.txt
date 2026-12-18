@@ -11,7 +11,7 @@ if(WIN32)
     find_package(FFMPEG REQUIRED)
     target_include_directories(phonecam_receiver PRIVATE ${FFMPEG_INCLUDE_DIRS})
     target_link_directories(phonecam_receiver PRIVATE ${FFMPEG_LIBRARY_DIRS})
-    target_link_libraries(phonecam_receiver PRIVATE ${FFMPEG_LIBRARIES} ws2_32)
+    target_link_libraries(phonecam_receiver PRIVATE ${FFMPEG_LIBRARIES} ws2_32 winmm)
 
     # softcam: build https://github.com/tshino/softcam (softcam.sln, Release x64) and
     # point SOFTCAM_DIR at its "dist" folder.

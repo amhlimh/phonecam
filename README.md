@@ -22,14 +22,22 @@ Chỉ dùng Wi-Fi, không cần cáp. PC hiện mã QR, iPhone quét bằng chí
 ## Giao thức (bản 0)
 
 PC là máy chủ, lắng nghe TCP cổng **8555**, và hiện mã QR chứa `phonecam://IP_PC:8555`.
-iPhone quét mã (hoặc nhập IP tay), kết nối tới PC rồi gửi luồng H.264 Annex-B thô (mỗi NAL
-bắt đầu bằng `00 00 00 01`, SPS/PPS đứng trước mỗi keyframe). iPhone nhớ PC đã dùng và tự
+iPhone quét mã (hoặc nhập IP tay), kết nối tới PC rồi gửi video. iPhone nhớ PC đã dùng và tự
 kết nối lại khi mở app hoặc khi rớt mạng.
 
-Không có header riêng, nên có thể xem thử mà không cần chương trình nhận:
+**Giao thức v1**: mỗi khung hình gửi dưới dạng `[4 byte độ dài, big-endian][khung H.264 Annex-B]`,
+SPS/PPS đứng trước mỗi keyframe. Nhờ có độ dài, PC luôn đọc trọn khung nên mạng chậm không làm
+giải mã nửa khung.
+
+**Chống giật (phía PC)**: luồng nhận/giải mã chạy riêng với luồng phát hình. Khung giải mã xong
+vào một hàng đợi ngắn, một luồng khác phát đều đúng 30 khung/giây cho camera ảo (lặp khung cuối
+nếu mạng khựng, bỏ khung cũ nếu dồn lại). Wi-Fi gửi khung theo từng đợt giật cục; cách này biến
+nó thành luồng đều. Đã test với mạng giả lập giật: 30 fps đều, không có khoảng trễ nào quá 50 ms.
+
+Để thử phía PC mà không cần iPhone, dùng `tools/test_sender.py` (cần ffmpeg):
 
 ```
-ffplay -fflags nobuffer -flags low_delay -f h264 "tcp://0.0.0.0:8555?listen=1"
+python3 tools/test_sender.py <IP_PC> 8555 --bad-wifi
 ```
 
 Nếu mạng chậm, iPhone bỏ khung hình và bắt đầu lại từ keyframe thay vì để độ trễ tăng dần.
@@ -63,7 +71,13 @@ mở `PhoneCam.xcodeproj`, chọn Team của bạn và bấm Run.
    rồi hướng camera vào mã QR. Không quét được thì bấm **Nhập IP**.
 5. Mở Zoom/OBS/Teams và chọn camera **PhoneCam**.
 
-Tham số: `phonecam_receiver.exe [--port 8555] [--size 1280x720]`.
+**Xoay hình**: trong app bấm nút **Xoay** để quay 90° mỗi lần (ngang → dọc → …). App nhớ hướng
+đã chọn. Khi để dọc, PC hiện hình dọc nằm giữa khung ngang (hai bên là viền đen); muốn hình dọc
+phủ kín khung thì chạy chương trình với `--fill`.
+
+Tuỳ chọn thêm: `phonecam_receiver.exe [--port 8555] [--size 1280x720] [--fps 30] [--fill] [--buffer 3]`.
+`--buffer` cao hơn thì mượt hơn nhưng trễ hơn một chút.
+
 Nếu PC có nhiều card mạng (VPN, máy ảo), mã QR có thể chứa nhầm IP; khi đó nhập IP Wi-Fi tay.
 Gỡ camera ảo: `GoCameraAo.bat`.
 
@@ -86,8 +100,9 @@ cmake --build pc/build --config Release
 ## Đã kiểm tra / chưa kiểm tra
 
 - Đã chạy thử: chương trình nhận (bản Linux, camera giả) chờ kết nối, nhận luồng H.264 qua TCP,
-  giải mã và co ảnh vào khung 1280x720 đúng tỉ lệ, đúng màu. Mã QR in ra cửa sổ đã được giải mã
-  lại bằng OpenCV và cho đúng địa chỉ.
+  giải mã và co ảnh vào khung 1280x720 đúng tỉ lệ, đúng màu, cả hình ngang lẫn hình dọc. Mã QR in
+  ra cửa sổ đã được giải mã lại bằng OpenCV và cho đúng địa chỉ. Chống giật đã test với mạng giả
+  lập giật bằng `tools/test_sender.py --bad-wifi`: phát đều 30 fps, không có khoảng trễ nào >50 ms.
 - Chưa chạy được ở môi trường phát triển: build app iPhone, build Windows và camera ảo thật.
   Lần chạy GitHub Actions đầu tiên là lần kiểm tra đầu.
 

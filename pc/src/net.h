@@ -64,6 +64,18 @@ public:
     // Returns bytes read, 0 on orderly close, <0 on error.
     int recv(void* buf, int len) { return (int)::recv(s_, (char*)buf, len, 0); }
 
+    // Reads exactly `len` bytes. False if the connection closed or failed first.
+    bool recvAll(void* buf, size_t len) {
+        char* p = (char*)buf;
+        while (len > 0) {
+            int n = (int)::recv(s_, p, (int)(len > (1u << 20) ? (1u << 20) : len), 0);
+            if (n <= 0) return false;
+            p += n;
+            len -= size_t(n);
+        }
+        return true;
+    }
+
     void close() {
         if (s_ != kBadSocket) closeSocket(s_);
         s_ = kBadSocket;

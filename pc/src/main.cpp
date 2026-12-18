@@ -19,6 +19,11 @@
 // Usage:
 //   phonecam_receiver [--port 8555] [--size 1280x720] [--fps 30] [--fill] [--buffer 2]
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#endif
+
 #include "net.h"
 #include "qr_console.h"
 #include "virtual_camera.h"

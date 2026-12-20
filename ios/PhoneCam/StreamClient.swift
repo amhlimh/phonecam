@@ -121,7 +121,10 @@ final class StreamClient {
         // Protocol v1: 4-byte big-endian length, then the H.264 access unit. The receiver
         // reads whole frames, so a slow network never leaves it decoding a half-frame.
         let n = UInt32(data.count)
-        var framed = Data([UInt8(n >> 24), UInt8(n >> 16), UInt8(n >> 8), UInt8(n & 0xff)])
+        // Each byte must be masked to 0...255; UInt8(n >> 8) without the mask traps on any
+        // frame larger than 255 bytes (i.e. every real frame).
+        var framed = Data([UInt8((n >> 24) & 0xff), UInt8((n >> 16) & 0xff),
+                           UInt8((n >> 8) & 0xff), UInt8(n & 0xff)])
         framed.append(data)
         bytesInFlight += framed.count
         c.send(content: framed, completion: .contentProcessed { [weak self] error in

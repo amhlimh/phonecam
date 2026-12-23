@@ -14,29 +14,37 @@ struct ContentView: View {
             if camera.connectionState != .connected {
                 Text("Hướng camera vào mã QR trên máy tính")
                     .font(.title3.bold())
+                    .multilineTextAlignment(.center)
                     .padding(10)
                     .background(.black.opacity(0.55))
                     .foregroundColor(.white)
                     .cornerRadius(10)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .padding(.top, 24)
+                    .padding(.horizontal)
             }
 
             VStack(alignment: .leading, spacing: 6) {
                 Text(camera.status).font(.headline)
                 if !camera.pcAddress.isEmpty { Text("Máy tính: \(camera.pcAddress)") }
                 Text("Video: \(camera.videoSize)")
+                // Two rows: four buttons side by side do not fit a portrait screen.
                 HStack {
-                    Button(camera.usingFrontCamera ? "Camera sau" : "Camera trước") {
-                        camera.switchCamera()
+                    Button { camera.switchCamera() } label: {
+                        buttonLabel(camera.usingFrontCamera ? "Camera sau" : "Camera trước")
                     }
-                    Button("Xoay \(camera.rotationDegrees)°") { camera.rotate() }
-                    Button("Nhập IP") {
+                    Button { camera.rotate() } label: { buttonLabel("Xoay \(camera.rotationDegrees)°") }
+                }
+                .buttonStyle(.borderedProminent)
+                HStack {
+                    Button {
                         manualAddress = camera.pcAddress
                         showManualEntry = true
-                    }
+                    } label: { buttonLabel("Nhập IP") }
                     if !camera.pcAddress.isEmpty {
-                        Button("Ngắt kết nối", role: .destructive) { camera.disconnect() }
+                        Button(role: .destructive) { camera.disconnect() } label: {
+                            buttonLabel("Ngắt kết nối")
+                        }
                     }
                 }
                 .buttonStyle(.borderedProminent)
@@ -75,10 +83,15 @@ struct ContentView: View {
             }
             .navigationViewStyle(.stack)
         }
+        .statusBar(hidden: true)
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true  // keep the screen on while streaming
             camera.start()
         }
+    }
+
+    private func buttonLabel(_ text: String) -> some View {
+        Text(text).lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity)
     }
 }
 
@@ -97,13 +110,9 @@ struct CameraPreview: UIViewRepresentable {
         v.previewLayer.videoGravity = .resizeAspect
         v.backgroundColor = .black
         // Rotate the viewfinder the same way the stream is rotated.
-        camera.previewRotationHandler = { [weak v] angle, legacy in
+        camera.previewRotationHandler = { [weak v] orientation in
             guard let c = v?.previewLayer.connection else { return }
-            if #available(iOS 17.0, *) {
-                if c.isVideoRotationAngleSupported(angle) { c.videoRotationAngle = angle }
-            } else if c.isVideoOrientationSupported {
-                c.videoOrientation = legacy
-            }
+            CameraController.setOrientation(orientation, on: c)
         }
         camera.applyPreviewRotation()
         return v

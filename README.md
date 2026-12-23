@@ -71,9 +71,9 @@ mở `PhoneCam.xcodeproj`, chọn Team của bạn và bấm Run.
    rồi hướng camera vào mã QR. Không quét được thì bấm **Nhập IP**.
 5. Mở Zoom/OBS/Teams và chọn camera **PhoneCam**.
 
-**Xoay hình**: trong app bấm nút **Xoay** để quay 90° mỗi lần (ngang → dọc → …). App nhớ hướng
-đã chọn. Khi để dọc, PC hiện hình dọc nằm giữa khung ngang (hai bên là viền đen); muốn hình dọc
-phủ kín khung thì chạy chương trình với `--fill`.
+**Xoay hình**: app và hình mặc định theo chiều dọc. Bấm nút **Xoay** để quay hình 90° mỗi lần;
+app nhớ hướng đã chọn (chữ trên app luôn dọc). Khung hình mặc định trên PC là ngang nên hình dọc có
+viền đen hai bên; muốn vừa khít thì chạy `phonecam_receiver.exe --size 720x1280`.
 
 Tuỳ chọn thêm: `phonecam_receiver.exe [--port 8555] [--size 1280x720] [--fps 30] [--fill] [--buffer 3]`.
 `--buffer` cao hơn thì mượt hơn nhưng trễ hơn một chút.
